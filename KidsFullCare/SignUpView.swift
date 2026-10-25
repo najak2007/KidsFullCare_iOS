@@ -14,6 +14,7 @@ import Combine
 import FirebaseAuth
 import PhotosUI
 import UIKit
+import FirebaseFunctions
 
 enum HTTPMethod: String {
     case get = "GET"
@@ -58,6 +59,7 @@ struct SignUpView: UIViewRepresentable {
         userContentController.add(context.coordinator, name: "fetchMainGridMenu")
         userContentController.add(context.coordinator, name: "menuItemReq")
         userContentController.add(context.coordinator, name: "getHolidays")
+        userContentController.add(context.coordinator, name: "nativeBridge")
         
         config.userContentController = userContentController
 
@@ -301,9 +303,13 @@ struct SignUpView: UIViewRepresentable {
             case "studentMenuRegisterSave":
                 if let menuInfoDic = message.body as? [String: Any],
                    let documentKey = menuInfoDic["KEY"] as? String {
-                        handleStudentInfoRegisterSave(studentInfoDic: menuInfoDic, documentID: documentKey) { isResult in
-                            self.sendStudentInfoSaveResult(documentID: documentKey)
+                    handleStudentInfoRegisterSave(studentInfoDic: menuInfoDic, documentID: documentKey) { [weak self] isResult in
+                        self?.sendStudentInfoSaveResult(documentID: documentKey)
+                        
+                        if isResult {
+                            self?.notifyParentsStudentInfoRegistered()
                         }
+                    }
                 }
             case "fetchMainGridMenu":
                 if authGate?.state == .loggedIn(role: "student") {
@@ -322,6 +328,10 @@ struct SignUpView: UIViewRepresentable {
                 if let getDate = message.body as? String {
                     let isHoliday = handleGetHolidays(getDate: getDate)
                     self.sendGetHoliday(isHoliday)
+                }
+            case "nativeBridge":
+                if let commandInfoDic = message.body as? [String: Any] {
+                    
                 }
             default:
                 break
@@ -495,6 +505,24 @@ struct SignUpView: UIViewRepresentable {
                 
                 self.authGate?.addFamily(familyUid: parentUid , familyName: parentName) { isResult in
                     self.sendQRCodeAuthResultHandler(isResult: isResult, codeId: code, familyUid: parentUid, familyName: parentName)
+                }
+            }
+        }
+        
+        private func notifyParentsStudentInfoRegistered() {
+            Task {
+                do {
+                    let callable = Functions.functions(region: "us-central1")
+                        .httpsCallable("notifyParentsStudentInfo")
+                    let result = try await callable.call()
+#if DEBUG
+                    print("부모 푸시 요청 결과: \(String(describing: result.data))")
+#endif
+                } catch {
+#if DEBUG
+                    print("부모 푸시 요청 실패: \(error)")
+#endif
+                    // 푸시 실패가 학교 등록 자체를 실패시키면 안 되므로 조용히 무시
                 }
             }
         }

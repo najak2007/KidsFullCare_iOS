@@ -21,6 +21,50 @@ struct StudentMenu: Codable, Identifiable {
     var register: Bool? = false
 }
 
+struct StudentInfo: Codable {
+    let code: String
+    let uid: String
+    var name: String?
+}
+
+struct SchoolClass: Codable {
+    var id: String?
+    var CLASS_NM: String?
+    var GRADE: String?
+    var AY: String?
+    var DDDEP_NM: String?
+}
+
+struct StudentSchool: Codable {
+    var KEY: String?
+    var uid: String?
+    var UID: String?
+    var SCHUL_NM: String?
+    var ATPT_OFCDC_SC_CODE: String?
+    var SD_SCHUL_CODE: String?
+    var SCHUL_KND_SC_NM: String?
+    var GRADE: String?            // "5학년"
+    var CLASS: SchoolClass?       // map
+    var latitude: Double?
+    var longitude: Double?
+    var address: String?
+    var ORG_RDNMA: String?
+    var ORG_TELNO: String?
+    var register: Bool?
+}
+
+
+struct StudentInfoContainer: Codable {
+    var school: [StudentSchool]?
+}
+
+struct StudentDocument: Codable {
+    var displayName: String?
+    var role: String?
+    var studentInfo: StudentInfoContainer?
+}
+
+
 struct SchoolInfo: Codable {
     var KEY: String = ""                                // Firestore - document - field 이름 ==> 예) school, academy...
     var SCHUL_NM: String = ""                           // 학교명

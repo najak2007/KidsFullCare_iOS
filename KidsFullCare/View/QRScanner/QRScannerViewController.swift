@@ -8,11 +8,7 @@
 import AVFoundation
 import UIKit
 
-struct StudentInfo: Codable {
-    let code: String
-    let uid: String
-    var name: String?
-}
+
 
 class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
 
