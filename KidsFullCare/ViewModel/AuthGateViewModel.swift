@@ -61,6 +61,8 @@ final class AuthGateViewModel: ObservableObject {
     @Published var isAuthenticated: AppleAuthState = .authInit
     @Published var isReseting : Bool = false
     @Published var familyMembers: [[String: Any]] = []
+    /// parent 로그인 시 연결된 학생들의 studentInfo. 원소: ["name", "uid", "register", "studentInfo"]
+    @Published private(set) var linkedStudentsInfo: [[String: Any]] = []
     
     private nonisolated(unsafe) var authListenerHandle: AuthStateDidChangeListenerHandle?
     private let db = Firestore.firestore()
@@ -145,6 +147,81 @@ final class AuthGateViewModel: ObservableObject {
             }
         }
         return []
+    }
+    
+    /// 학생(uid) 문서에서 studentInfo(map: school / academy ... 필드별 배열)를 가져옵니다.
+    /// - Returns: 문서가 없거나, 학생(role == "student")이 아니거나, 아직 등록된 정보가 없으면 nil
+    /// - Note: Firestore 규칙상 본인 또는 연결된 부모(familyUids)만 읽을 수 있습니다.
+    func fetchStudentInfo(ofStudentUid studentUid: String) async throws -> [String: Any]? {
+        guard !studentUid.isEmpty else { return nil }
+        
+        let snapshot = try await db.collection("users").document(studentUid).getDocument()
+        
+        guard snapshot.exists,
+              let data = snapshot.data(),
+              (data["role"] as? String) == "student",
+              let studentInfo = data[StudentInfoKey.root] as? [String: Any],
+              !studentInfo.isEmpty
+        else {
+            return nil
+        }
+        return Self.jsonSafe(studentInfo) as? [String: Any]
+    }
+    
+    /// fetchFamilyMembers() 결과([name, uid])를 받아, 학생별 studentInfo를 조회합니다.
+    /// 한 학생의 조회가 실패해도 나머지는 계속 진행하며, 실패/미등록 학생은 register = false 로 내려갑니다.
+    /// - Returns: [["name": 이름, "uid": 학생 uid, "register": Bool, "studentInfo": [field: [등록정보]]]]
+    func fetchLinkedStudentsInfo(familyMembers: [[String: Any]]) async -> [[String: Any]] {
+        var results: [[String: Any]] = []
+        
+        for member in familyMembers {
+            guard let uid = member["uid"] as? String, !uid.isEmpty else { continue }
+            
+            var entry: [String: Any] = [
+                "name": member["name"] as? String ?? "",
+                "uid": uid,
+                "register": false,
+                "studentInfo": [String: Any]()
+            ]
+            
+            do {
+                if let studentInfo = try await fetchStudentInfo(ofStudentUid: uid) {
+                    entry["studentInfo"] = studentInfo
+                    entry["register"] = true
+                }
+            } catch {
+#if DEBUG
+                print("studentInfo 조회 실패 uid = \(uid), error = \(error)")
+#endif
+            }
+            results.append(entry)
+        }
+        
+        linkedStudentsInfo = results
+        return results
+    }
+    
+    /// Firestore 값(Timestamp, GeoPoint 등)을 JSONSerialization 이 처리할 수 있는 값으로 바꿉니다.
+    /// (변환 없이 JS 브리지로 넘기면 JSONSerialization 이 예외로 앱을 종료시킵니다)
+    private static func jsonSafe(_ value: Any) -> Any {
+        switch value {
+        case let dict as [String: Any]:
+            return dict.mapValues { jsonSafe($0) }
+        case let array as [Any]:
+            return array.map { jsonSafe($0) }
+        case let timestamp as Timestamp:
+            return timestamp.dateValue().timeIntervalSince1970 * 1000
+        case let date as Date:
+            return date.timeIntervalSince1970 * 1000
+        case let geoPoint as GeoPoint:
+            return ["latitude": geoPoint.latitude, "longitude": geoPoint.longitude]
+        case let reference as DocumentReference:
+            return reference.path
+        case is String, is NSNumber, is NSNull:
+            return value
+        default:
+            return String(describing: value)
+        }
     }
     
     func fetchLinkCodeExist() {

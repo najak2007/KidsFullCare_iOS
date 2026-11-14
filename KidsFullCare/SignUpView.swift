@@ -153,7 +153,12 @@ struct SignUpView: UIViewRepresentable {
                         if let uid = Auth.auth().currentUser?.uid {
                             payload["imageBase64"] = try await authGate?.fetchProfile(fetchUid: uid)
                         }
-                        payload["familyMembers"] = try await authGate?.fetchFamilyMembers()
+                        let familyMembers = try await authGate?.fetchFamilyMembers() ?? []
+                        payload["familyMembers"] = familyMembers
+                        // parent: 등록(연결)된 학생이 있으면 학생별 studentInfo 까지 조회해서 함께 내려줍니다.
+                        if role == "parent", !familyMembers.isEmpty {
+                            payload["studentInfos"] = await authGate?.fetchLinkedStudentsInfo(familyMembers: familyMembers) ?? []
+                        }
                         payload["userUid"] = DeviceIdentifier.shared.getUserForKey("firebaseUID")
                         sendAuthState(payload: payload)
                     } catch {
