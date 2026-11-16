@@ -59,6 +59,8 @@ struct SignUpView: UIViewRepresentable {
         userContentController.add(context.coordinator, name: "fetchMainGridMenu")
         userContentController.add(context.coordinator, name: "menuItemReq")
         userContentController.add(context.coordinator, name: "getHolidays")
+        userContentController.add(context.coordinator, name: "schoolCacheGet")   // { requestId, key }
+        userContentController.add(context.coordinator, name: "schoolCacheSave")  // { key, data, meta }
         
         config.userContentController = userContentController
 
@@ -334,6 +336,18 @@ struct SignUpView: UIViewRepresentable {
                     let isHoliday = handleGetHolidays(getDate: getDate)
                     self.sendGetHoliday(isHoliday)
                 }
+            case "schoolCacheGet":
+                if let body = message.body as? [String: Any],
+                   let requestId = body["requestId"] as? String,
+                   let key = body["key"] as? String {
+                    sendSchoolCacheResult(requestId: requestId, record: SchoolCacheManager.shared.load(key: key))
+                }
+            case "schoolCacheSave":
+                if let body = message.body as? [String: Any],
+                   let key = body["key"] as? String,
+                   let data = body["data"] {
+                    SchoolCacheManager.shared.save(key: key, data: data, meta: body["meta"] as? [String: Any] ?? [:])
+                }
             default:
                 break
             }
@@ -554,6 +568,36 @@ struct SignUpView: UIViewRepresentable {
                 webView?.evaluateJavaScript(jsScript, completionHandler: nil)
             } catch {
                 
+            }
+        }
+        
+        /// 단말에 저장된 조회 결과를 JS로 돌려줍니다. 저장된 값이 없으면 hit = false
+        private func sendSchoolCacheResult(requestId: String, record: [String: Any]?) {
+            var payload: [String: Any] = [
+                "requestId": requestId,
+                "hit": record != nil
+            ]
+            if let record {
+                payload["savedAt"] = record["savedAt"]
+                payload["data"] = record["data"]
+                payload["dateTimeEvents"] = record["dateTimeEvents"]
+            }
+            
+            guard JSONSerialization.isValidJSONObject(payload),
+                  let jsonData = try? JSONSerialization.data(withJSONObject: payload, options: []),
+                  let jsonString = String(data: jsonData, encoding: .utf8)
+            else {
+                return
+            }
+            
+            let jsScript = """
+                (function() {
+                    window.onNativeSchoolCache && window.onNativeSchoolCache(\(jsonString));
+                    return null;
+                })();
+                """
+            DispatchQueue.main.async { [weak self] in
+                self?.webView?.evaluateJavaScript(jsScript, completionHandler: nil)
             }
         }
         

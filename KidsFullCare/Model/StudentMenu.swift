@@ -81,11 +81,63 @@ class SchoolInfoData: Object, Comparable, Identifiable {
     @Persisted dynamic var ORG_RDNMA: String = ""                       // 도로 주소
     @Persisted dynamic var ORG_RDNDA: String = ""                       // 도로 상세 주소
     @Persisted dynamic var ORG_TELNO: String = ""                       // 전화번호
+    @Persisted dynamic var GRADE: String = ""                           // 학년 (시간표 조회용, 예: "3")
+    @Persisted dynamic var CLASS_NM: String = ""                        // 반 (시간표 조회용, 예: "2")
     @Persisted dynamic var registerDate: Date = Date()
+    
+    // 네트워크로 조회한 시간표. 조회 조건(학교/학년/반/기간)별로 하나씩 저장
+    @Persisted dynamic var timeTables: List<SchoolTimeTableData> = List<SchoolTimeTableData>()
+    // 네트워크로 조회한 급식식단. 조회 조건(학교/기간)별로 하나씩 저장
+    @Persisted dynamic var lunchTables: List<SchoolLunchData> = List<SchoolLunchData>()
+    // 날짜별 등교/하교 시간. 원소 하나 = [저장하는 날짜: [arrivalTime, departureTime]]
+    @Persisted dynamic var dateTimeEvents: List<SchoolDateTimeEvent> = List<SchoolDateTimeEvent>()
+    
+    // LocationInfoData 와 같은 방식: Swift 쪽 init 이 있어야 @Persisted 기본값이 초기화됩니다.
+    init() {}
+    
+    /// dateTimeEvents 를 [[날짜: ["arrivalTime": 등교시간, "departureTime": 하교시간]]] 형태로 돌려줍니다.
+    var dateTimeEventDictionaries: [[String: [String: String]]] {
+        return dateTimeEvents.map { $0.asDictionary }
+    }
     
     static func < (lhs: SchoolInfoData, rhs: SchoolInfoData) -> Bool {
         return lhs.registerDate < rhs.registerDate
     }
+}
+
+/// SchoolInfoData.dateTimeEvents 의 원소. date(저장하는 날짜)가 Key 역할을 합니다.
+class SchoolDateTimeEvent: EmbeddedObject {
+    @Persisted dynamic var date: String = ""                            // Key: 저장하는 날짜 (yyyyMMdd)
+    @Persisted dynamic var arrivalTime: String = ""                     // 등교시간 (HH:mm)
+    @Persisted dynamic var departureTime: String = ""                   // 하교시간 (HH:mm)
+    
+    init() {}
+    
+    var asDictionary: [String: [String: String]] {
+        return [date: ["arrivalTime": arrivalTime, "departureTime": departureTime]]
+    }
+}
+
+/// SchoolInfoData.timeTables 의 원소. 같은 조건(cacheKey)으로 다시 조회하면 이 값을 사용합니다.
+class SchoolTimeTableData: EmbeddedObject {
+    @Persisted dynamic var cacheKey: String = ""                        // 학교코드/학년/반/기간을 이어붙인 조회 조건
+    @Persisted dynamic var startDate: String = ""                       // 조회 시작일 (yyyyMMdd)
+    @Persisted dynamic var endDate: String = ""                         // 조회 종료일 (yyyyMMdd)
+    @Persisted dynamic var savedAt: Date = Date()                       // 단말에 저장한 시각
+    @Persisted dynamic var resultsJSON: String = ""                     // 조회 결과(JSON 문자열)
+    
+    init() {}
+}
+
+/// SchoolInfoData.lunchTables 의 원소. 같은 조건(cacheKey)으로 다시 조회하면 이 값을 사용합니다.
+class SchoolLunchData: EmbeddedObject {
+    @Persisted dynamic var cacheKey: String = ""                        // 학교코드/기간을 이어붙인 조회 조건
+    @Persisted dynamic var startDate: String = ""                       // 조회 시작일 (yyyyMMdd)
+    @Persisted dynamic var endDate: String = ""                         // 조회 종료일 (yyyyMMdd)
+    @Persisted dynamic var savedAt: Date = Date()                       // 단말에 저장한 시각
+    @Persisted dynamic var resultsJSON: String = ""                     // 조회 결과(JSON 문자열)
+    
+    init() {}
 }
 
 
