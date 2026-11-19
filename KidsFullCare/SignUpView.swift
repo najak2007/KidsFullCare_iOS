@@ -370,7 +370,7 @@ struct SignUpView: UIViewRepresentable {
         private func notifyParentsStudentInfoRegistered() {
             Task {
                 do {
-                    let callable = Functions.functions(region: "us-central1")
+                    let callable = Functions.functions(region: "asia-northeast3")
                         .httpsCallable("notifyParentsStudentInfo")
                     let result = try await callable.call()
 #if DEBUG
