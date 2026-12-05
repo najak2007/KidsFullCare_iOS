@@ -60,6 +60,8 @@ struct SignUpView: UIViewRepresentable {
         userContentController.add(context.coordinator, name: "menuItemReq")
         userContentController.add(context.coordinator, name: "getHolidays")
         userContentController.add(context.coordinator, name: "nativeBridge")
+        userContentController.add(context.coordinator, name: "schoolCacheGet")   // { requestId, key }
+        userContentController.add(context.coordinator, name: "schoolCacheSave")  // { key, data, meta }
         
         config.userContentController = userContentController
 
@@ -154,7 +156,12 @@ struct SignUpView: UIViewRepresentable {
                         if let uid = Auth.auth().currentUser?.uid {
                             payload["imageBase64"] = try await authGate?.fetchProfile(fetchUid: uid)
                         }
-                        payload["familyMembers"] = try await authGate?.fetchFamilyMembers()
+                        let familyMembers = try await authGate?.fetchFamilyMembers() ?? []
+                        payload["familyMembers"] = familyMembers
+                        // parent: 등록(연결)된 학생이 있으면 학생별 studentInfo 까지 조회해서 함께 내려줍니다.
+                        if role == "parent", !familyMembers.isEmpty {
+                            payload["studentInfos"] = await authGate?.fetchLinkedStudentsInfo(familyMembers: familyMembers) ?? []
+                        }
                         payload["userUid"] = DeviceIdentifier.shared.getUserForKey("firebaseUID")
                         sendAuthState(payload: payload)
                     } catch {
@@ -162,6 +169,7 @@ struct SignUpView: UIViewRepresentable {
                     }
                 }
                 authGate?.fetchLinkCodeExist()
+                NotificationManager.shared.fetchCurrentToken()
                 return
             case .signUp:
                 payload["status"] = "signUp"
@@ -331,7 +339,17 @@ struct SignUpView: UIViewRepresentable {
                 }
             case "nativeBridge":
                 if let commandInfoDic = message.body as? [String: Any] {
-                    
+            case "schoolCacheGet":
+                if let body = message.body as? [String: Any],
+                   let requestId = body["requestId"] as? String,
+                   let key = body["key"] as? String {
+                    sendSchoolCacheResult(requestId: requestId, record: SchoolCacheManager.shared.load(key: key))
+                }
+            case "schoolCacheSave":
+                if let body = message.body as? [String: Any],
+                   let key = body["key"] as? String,
+                   let data = body["data"] {
+                    SchoolCacheManager.shared.save(key: key, data: data, meta: body["meta"] as? [String: Any] ?? [:])
                 }
             default:
                 break
@@ -350,6 +368,23 @@ struct SignUpView: UIViewRepresentable {
                 return false
             }
             return true
+        }
+        
+        private func notifyParentsStudentInfoRegistered() {
+            Task {
+                do {
+                    let callable = Functions.functions(region: "asia-northeast3")
+                        .httpsCallable("notifyParentsStudentInfo")
+                    let result = try await callable.call()
+#if DEBUG
+                    print("부모 푸시 요청 결과: \(String(describing: result.data))")
+#endif
+                } catch {
+#if DEBUG
+                    print("부모 푸시 요청 실패 : \(error)");
+#endif
+                }
+            }
         }
         
         private func handleMenuItemReq(menuItem: [String: Any]) {
@@ -554,6 +589,36 @@ struct SignUpView: UIViewRepresentable {
                 webView?.evaluateJavaScript(jsScript, completionHandler: nil)
             } catch {
                 
+            }
+        }
+        
+        /// 단말에 저장된 조회 결과를 JS로 돌려줍니다. 저장된 값이 없으면 hit = false
+        private func sendSchoolCacheResult(requestId: String, record: [String: Any]?) {
+            var payload: [String: Any] = [
+                "requestId": requestId,
+                "hit": record != nil
+            ]
+            if let record {
+                payload["savedAt"] = record["savedAt"]
+                payload["data"] = record["data"]
+                payload["dateTimeEvents"] = record["dateTimeEvents"]
+            }
+            
+            guard JSONSerialization.isValidJSONObject(payload),
+                  let jsonData = try? JSONSerialization.data(withJSONObject: payload, options: []),
+                  let jsonString = String(data: jsonData, encoding: .utf8)
+            else {
+                return
+            }
+            
+            let jsScript = """
+                (function() {
+                    window.onNativeSchoolCache && window.onNativeSchoolCache(\(jsonString));
+                    return null;
+                })();
+                """
+            DispatchQueue.main.async { [weak self] in
+                self?.webView?.evaluateJavaScript(jsScript, completionHandler: nil)
             }
         }
         
