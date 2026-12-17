@@ -11,9 +11,11 @@ import Combine
 
 @MainActor
 final class LinkedStudentsInfoViewModel: ObservableObject {
-    @Published var schoolInfoByStudent: [String: SchoolInfo] = [:]
+    @Published var schoolInfoByStudent: [String: StudentInfo] = [:]
     @Published var newlyRegisteredStudentUid: String? // 신규 등록 알림용
 
+    private var initialLoaded = Set<String>()
+    
     private var listeners: [ListenerRegistration] = []
     private let db = Firestore.firestore()
 
@@ -45,22 +47,35 @@ final class LinkedStudentsInfoViewModel: ObservableObject {
 
 
         let listener = ref.addSnapshotListener { [weak self] snapshot, error in
-            guard let self else { return }
-            guard let snapshot else { return }
-
-            let existedBefore = self.schoolInfoByStudent[studentUid] != nil
-
-            guard snapshot.exists,
-                  let info = try? snapshot.data(as: SchoolInfo.self) else {
-                self.schoolInfoByStudent[studentUid] = nil
+            if let error {
+#if DEBUG
+                print("StudentInfo 구독 실패 =\(error.localizedDescription)")
+#endif
+                return
+            }
+            
+            guard let snapshot, snapshot.exists
+            else {
+                self?.schoolInfoByStudent[studentUid] = nil
                 return
             }
 
-            self.schoolInfoByStudent[studentUid] = info
-
-            // 최초 등록(문서가 없다가 생김) 감지
-            if !existedBefore {
-                self.newlyRegisteredStudentUid = studentUid
+            do {
+                let doc = try snapshot.data(as: StudentDocument.self)
+                if let studentInfo = doc.studentInfo {
+                    // 디코딩 성공 후
+                    let isFirst = !(self?.initialLoaded.contains(studentUid) ?? false)
+                    self?.initialLoaded.insert(studentUid)
+                    let existedBefore = self?.schoolInfoByStudent[studentUid] != nil
+                //    self.schoolInfoByStudent[studentUid] = school
+                //    if !isFirst, !existedBefore, school != nil {
+                //        self.newlyRegisteredStudentUid = studentUid
+                //    }
+                }
+            } catch {
+#if DEBUG
+                print("StudentDocument Decoding 실패 : \(error)")
+#endif
             }
         }
 
@@ -70,6 +85,7 @@ final class LinkedStudentsInfoViewModel: ObservableObject {
     func stop() {
         listeners.forEach { $0.remove() }
         listeners.removeAll()
+        initialLoaded.removeAll()
     }
 
     deinit {
