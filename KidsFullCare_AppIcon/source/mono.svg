@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <filter id="sh" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#B23A48" flood-opacity="0.28"/>
+    </filter>
+  </defs>
+  <g>
+    <!-- 엄마: 아이를 감싸 안은 하트 모양의 품 -->
+    <path d="M456.6,286.4 C481.4,299.0 500.4,318.8 512.0,342.0 C532.0,302.0 574.0,272.0 630.0,272.0 C716.0,272.0 794.0,340.0 786.0,452.0 C776.0,618.0 594.0,740.0 512.0,800.0 C430.0,740.0 248.0,618.0 238.0,452.0 C235.6,418.4 240.8,388.8 251.5,363.7" fill="none" stroke="#FFFFFF" stroke-width="58" stroke-linejoin="round" stroke-linecap="round"/>
+    <!-- 엄마 얼굴 -->
+    <circle cx="335" cy="258" r="62" fill="#FFFFFF"/>
+    <!-- 학생 몸 -->
+    <path d="M476,620 C476,566 512,534 546,534 C580,534 616,566 616,620 L616,636 C616,654 604,666 586,666 L506,666 C488,666 476,654 476,636 Z" fill="#FFFFFF"/>
+    <!-- 학생 얼굴 -->
+    <circle cx="546" cy="466" r="52" fill="#FFFFFF"/>
+  </g>
+</svg>
+

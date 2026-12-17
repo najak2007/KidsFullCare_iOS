@@ -61,6 +61,8 @@ struct SignUpView: UIViewRepresentable {
         userContentController.add(context.coordinator, name: "getHolidays")
         userContentController.add(context.coordinator, name: "schoolCacheGet")   // { requestId, key }
         userContentController.add(context.coordinator, name: "schoolCacheSave")  // { key, data, meta }
+        userContentController.add(context.coordinator, name: "diarySave")        // { date, weather, content, mood, overwrite }
+        userContentController.add(context.coordinator, name: "diaryWeatherReq")  // { date }
         
         config.userContentController = userContentController
 
@@ -348,6 +350,18 @@ struct SignUpView: UIViewRepresentable {
                    let data = body["data"] {
                     SchoolCacheManager.shared.save(key: key, data: data, meta: body["meta"] as? [String: Any] ?? [:])
                 }
+            case "diarySave":
+                if let body = message.body as? [String: Any] {
+                    handleDiarySave(body: body)
+                }
+            case "diaryWeatherReq":
+                if let body = message.body as? [String: Any],
+                   let date = body["date"] as? String {
+                    Task {
+                        let payload = await DiaryManager.shared.fetchWeather(date: date)
+                        self.sendToJS(callback: "onNativeDiaryWeather", payload: payload)
+                    }
+                }
             default:
                 break
             }
@@ -434,6 +448,42 @@ struct SignUpView: UIViewRepresentable {
                     }
                     self.mapViewModel.updateLocationInfoData(studentInfoDic: studentInfoDic, latitude: latitude, longitude: longitude)
                 }
+            }
+        }
+        
+        private func handleDiarySave(body: [String: Any]) {
+            Task {
+                do {
+                    try await DiaryManager.shared.save(body)
+                    sendStudentInfoSaveResult(documentID: "diary")
+                } catch {
+#if DEBUG
+                    print("일기 저장 실패: \(error)")
+#endif
+                    // message 를 비워 두면 JS 가 기본 안내 문구를 보여줍니다.
+                    let code = (error as? DiarySaveError)?.code ?? "unknown"
+                    sendToJS(callback: "onNativediaryRegisterError", payload: ["code": code])
+                }
+            }
+        }
+        
+        /// window.{callback}(payload) 를 호출합니다.
+        private func sendToJS(callback: String, payload: [String: Any]) {
+            guard JSONSerialization.isValidJSONObject(payload),
+                  let jsonData = try? JSONSerialization.data(withJSONObject: payload, options: []),
+                  let jsonString = String(data: jsonData, encoding: .utf8)
+            else {
+                return
+            }
+            
+            let jsScript = """
+                (function() {
+                    window.\(callback) && window.\(callback)(\(jsonString));
+                    return null;
+                })();
+                """
+            DispatchQueue.main.async { [weak self] in
+                self?.webView?.evaluateJavaScript(jsScript, completionHandler: nil)
             }
         }
         

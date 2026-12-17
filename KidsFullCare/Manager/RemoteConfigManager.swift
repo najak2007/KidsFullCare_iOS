@@ -21,6 +21,7 @@ final class RemoteConfigManager: ObservableObject {
       {"key":"school","label":"학교 등록","icon":"🏫","color":"#4C8DFF"},
       {"key":"academy","label":"학원 등록","icon":"📚","color":"#FF9F40"},
       {"key":"class","label":"수업 등록","icon":"📝","color":"#34C77B"},
+      {"key":"diary","label":"일기 작성","icon":"📔","color":"#34C77B","register":true},
       {"key":"timetable","label":"시간표","icon":"🗓️","color":"#A566FF"},
       {"key":"notice","label":"알림장","icon":"📢","color":"#FF5A6E"},
       {"key":"parentLink","label":"부모님 연결","icon":"🔗","color":"#20C4C8"}

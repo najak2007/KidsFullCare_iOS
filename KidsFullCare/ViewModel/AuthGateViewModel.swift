@@ -61,7 +61,7 @@ final class AuthGateViewModel: ObservableObject {
     @Published var isAuthenticated: AppleAuthState = .authInit
     @Published var isReseting : Bool = false
     @Published var familyMembers: [[String: Any]] = []
-    /// parent 로그인 시 연결된 학생들의 studentInfo. 원소: ["name", "uid", "register", "studentInfo"]
+    /// parent 로그인 시 연결된 학생들의 studentInfo. 원소: ["name", "uid", "register", "studentInfo", "moods"]
     @Published private(set) var linkedStudentsInfo: [[String: Any]] = []
     
     private nonisolated(unsafe) var authListenerHandle: AuthStateDidChangeListenerHandle?
@@ -170,7 +170,7 @@ final class AuthGateViewModel: ObservableObject {
     
     /// fetchFamilyMembers() 결과([name, uid])를 받아, 학생별 studentInfo를 조회합니다.
     /// 한 학생의 조회가 실패해도 나머지는 계속 진행하며, 실패/미등록 학생은 register = false 로 내려갑니다.
-    /// - Returns: [["name": 이름, "uid": 학생 uid, "register": Bool, "studentInfo": [field: [등록정보]]]]
+    /// - Returns: [["name": 이름, "uid": 학생 uid, "register": Bool, "studentInfo": [field: [등록정보]], "moods": [["date", "mood"]]]]
     func fetchLinkedStudentsInfo(familyMembers: [[String: Any]]) async -> [[String: Any]] {
         var results: [[String: Any]] = []
         
@@ -192,6 +192,14 @@ final class AuthGateViewModel: ObservableObject {
             } catch {
 #if DEBUG
                 print("studentInfo 조회 실패 uid = \(uid), error = \(error)")
+#endif
+            }
+            
+            do {
+                entry["moods"] = try await DiaryManager.shared.fetchRecentMoods(ofStudentUid: uid)
+            } catch {
+#if DEBUG
+                print("moods 조회 실패 uid = \(uid), error = \(error)")
 #endif
             }
             results.append(entry)
@@ -541,6 +549,9 @@ final class AuthGateViewModel: ObservableObject {
         }
     }
     
+    /// 내 문서의 family 에 구성원을 추가합니다.
+    /// familyUids(보안 규칙 검사용)는 Cloud Function syncFamilyUids 가 family 를 보고 채우므로 여기서 쓰지 않습니다.
+    /// - Parameter completion: 저장이 끝난 뒤 한 번만 호출됩니다. (.추가 / .중복 / .에러)
     func addFamily(familyUid: String, familyName: String?, completion: @escaping(AddFamilyState) -> Void) {
         guard let user = Auth.auth().currentUser
         else {
@@ -548,26 +559,27 @@ final class AuthGateViewModel: ObservableObject {
         }
         
         self.fetchFamily(uid: user.uid, familyUid: familyUid) { addFamilyState, userInfo in
-            if addFamilyState == .신규 {
-                Task {
-                    do {
-                        let familyInfo: [String: Any] = [
-                            "name": familyName ?? "",
-                            "uid": familyUid
-                        ]
-                        try await self.db.collection("users").document(user.uid).updateData([
-                            "family": FieldValue.arrayUnion([familyInfo]),
-                            "familyUids": FieldValue.arrayUnion([familyUid])
-                        ])
-                        return completion(.추가)
-                    } catch {
+            guard addFamilyState == .신규 else {
+                return completion(addFamilyState)
+            }
+            
+            Task {
+                do {
+                    let familyInfo: [String: Any] = [
+                        "name": familyName ?? "",
+                        "uid": familyUid
+                    ]
+                    try await self.db.collection("users").document(user.uid).updateData([
+                        "family": FieldValue.arrayUnion([familyInfo])
+                    ])
+                    completion(.추가)
+                } catch {
 #if DEBUG
-                        print("Error updating family info: \(error)")
+                    print("Error updating family info: \(error)")
 #endif
-                    }
+                    completion(.에러)
                 }
             }
-            return completion(addFamilyState)
         }
     }
     
@@ -582,8 +594,7 @@ final class AuthGateViewModel: ObservableObject {
         family.removeAll { ($0["uid"] as? String) == memberUid }
 
         try await docRef.updateData([
-            "family": family,
-            "familyUids": FieldValue.arrayRemove([memberUid])
+            "family": family
         ])
     }
     
