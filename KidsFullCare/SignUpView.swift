@@ -63,6 +63,7 @@ struct SignUpView: UIViewRepresentable {
         userContentController.add(context.coordinator, name: "schoolCacheGet")   // { requestId, key }
         userContentController.add(context.coordinator, name: "schoolCacheSave")  // { key, data, meta }
         userContentController.add(context.coordinator, name: "diarySave")        // { date, weather, content, mood, overwrite }
+        userContentController.add(context.coordinator, name: "diaryLoadReq")     // { date }
         userContentController.add(context.coordinator, name: "diaryWeatherReq")  // { date }
         
         config.userContentController = userContentController
@@ -341,6 +342,7 @@ struct SignUpView: UIViewRepresentable {
                 }
             case "nativeBridge":
                 if let commandInfoDic = message.body as? [String: Any] {
+                }
             case "schoolCacheGet":
                 if let body = message.body as? [String: Any],
                    let requestId = body["requestId"] as? String,
@@ -356,6 +358,14 @@ struct SignUpView: UIViewRepresentable {
             case "diarySave":
                 if let body = message.body as? [String: Any] {
                     handleDiarySave(body: body)
+                }
+            case "diaryLoadReq":
+                if let body = message.body as? [String: Any],
+                   let date = body["date"] as? String {
+                    Task {
+                        let payload = await DiaryManager.shared.loadDiary(date: date)
+                        self.sendToJS(callback: "onNativeDiaryLoaded", payload: payload)
+                    }
                 }
             case "diaryWeatherReq":
                 if let body = message.body as? [String: Any],
@@ -590,24 +600,6 @@ struct SignUpView: UIViewRepresentable {
                 
                 self.authGate?.addFamily(familyUid: parentUid , familyName: parentName) { isResult in
                     self.sendQRCodeAuthResultHandler(isResult: isResult, codeId: code, familyUid: parentUid, familyName: parentName)
-                }
-            }
-        }
-        
-        private func notifyParentsStudentInfoRegistered() {
-            Task {
-                do {
-                    let callable = Functions.functions(region: "us-central1")
-                        .httpsCallable("notifyParentsStudentInfo")
-                    let result = try await callable.call()
-#if DEBUG
-                    print("부모 푸시 요청 결과: \(String(describing: result.data))")
-#endif
-                } catch {
-#if DEBUG
-                    print("부모 푸시 요청 실패: \(error)")
-#endif
-                    // 푸시 실패가 학교 등록 자체를 실패시키면 안 되므로 조용히 무시
                 }
             }
         }

@@ -880,6 +880,7 @@ final class AuthGateViewModel: ObservableObject {
                     }
                     if let uid = Auth.auth().currentUser?.uid {
                         try await Firestore.firestore().collection("users").document(uid).delete()
+                        DiaryManager.shared.deleteLocalDiaries(uid: uid)
                     }
                     try await Auth.auth().currentUser?.reauthenticate(with: credential)
 
@@ -917,6 +918,7 @@ final class AuthGateViewModel: ObservableObject {
                     
                     // 1) Firestore 문서 삭제 (계정이 아직 살아있는 상태에서 먼저)
                     try await Firestore.firestore().collection("users").document(uid).delete()
+                    DiaryManager.shared.deleteLocalDiaries(uid: uid)
                     
                     // 2) Auth 계정 삭제
                     //    여기서 실패하면 절대로 아래(Keychain 삭제/로그아웃/state 전환)를

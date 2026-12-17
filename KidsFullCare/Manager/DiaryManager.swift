@@ -6,9 +6,13 @@
 //    - users/{uid}/diaries/{yyyyMMdd} : 일기 원문 (작성한 본인만 읽기)
 //    - users/{uid}/moods/{yyyyMMdd}   : 기분만 따로 저장 (본인 + 연결된 부모 읽기)
 //
+//  저장에 성공한 일기는 단말(Realm, DiaryData)에도 남겨 두고, 읽을 때는 단말 → Firestore 순서로 찾습니다.
+//  ※ Realm 은 스레드에 묶이므로 이 클래스의 단말 저장/조회는 메인 스레드에서만 실행됩니다.
+//
 //  Firestore 규칙은 문서 단위로만 읽기를 허용할 수 있어서, 부모에게 공개하는 기분을 별도 문서로 나눴습니다.
 //
 //  JS Interface: diarySave        → window.onNativediaryRegisterComplete / onNativediaryRegisterError
+//                diaryLoadReq     → window.onNativeDiaryLoaded
 //                diaryWeatherReq  → window.onNativeDiaryWeather
 //
 
@@ -16,6 +20,7 @@ import Foundation
 import FirebaseAuth
 import FirebaseFirestore
 import FirebaseFunctions
+import RealmSwift
 
 enum DiarySaveError: Error {
     case notSignedIn
@@ -31,6 +36,7 @@ enum DiarySaveError: Error {
     }
 }
 
+@MainActor
 final class DiaryManager {
     static let shared = DiaryManager()
     
@@ -80,6 +86,91 @@ final class DiaryManager {
             "updatedAt": FieldValue.serverTimestamp()
         ], forDocument: moodRef)
         try await batch.commit()
+        
+        // Firestore 저장이 끝난 뒤에만 단말에 저장해서 두 곳의 내용이 어긋나지 않게 합니다.
+        saveLocal(uid: uid, date: date, weather: weather, content: content, mood: mood)
+    }
+    
+    /// 로그인한 학생 본인이 그 날짜에 저장한 일기를 읽어옵니다.
+    /// 단말에 저장된 일기가 있으면 네트워크를 쓰지 않고 바로 돌려주고, 없을 때만 Firestore 에서 읽어 단말에 저장합니다.
+    /// - Returns: JS 로 그대로 넘길 값. 저장된 일기가 없으면 date 만, 조회에 실패하면 error = true 가 들어 있습니다.
+    func loadDiary(date: String) async -> [String: Any] {
+        guard let uid = Auth.auth().currentUser?.uid, date.count == 8 else {
+            return ["date": date, "error": true]
+        }
+        
+        if let local = loadLocal(uid: uid, date: date) {
+            return ["date": date, "diary": local]
+        }
+        
+        do {
+            let snapshot = try await userDocument(uid).collection("diaries").document(date).getDocument()
+            guard snapshot.exists, let data = snapshot.data() else {
+                return ["date": date]
+            }
+            let weather = data["weather"] as? String ?? ""
+            let content = data["content"] as? String ?? ""
+            let mood = data["mood"] as? String ?? ""
+            
+            saveLocal(uid: uid, date: date, weather: weather, content: content, mood: mood)
+            return ["date": date, "diary": ["weather": weather, "content": content, "mood": mood]]
+        } catch {
+#if DEBUG
+            print("일기 조회 실패 date = \(date), error = \(error)")
+#endif
+            return ["date": date, "error": true]
+        }
+    }
+    
+    // MARK: - 단말 저장 (Realm)
+    
+    private func loadLocal(uid: String, date: String) -> [String: String]? {
+        let realm = RealmManager.shared.realm
+        guard let saved = realm.objects(DiaryData.self)
+                .filter("uid == %@ AND date == %@", uid, date)
+                .first
+        else {
+            return nil
+        }
+        return ["weather": saved.weather, "content": saved.content, "mood": saved.mood]
+    }
+    
+    /// 단말 저장은 실패해도 Firestore 에 일기가 있으므로 오류로 다루지 않습니다.
+    private func saveLocal(uid: String, date: String, weather: String, content: String, mood: String) {
+        let realm = RealmManager.shared.realm
+        do {
+            try realm.write {
+                // 같은 날짜의 이전 내용은 지우고 새로 저장합니다.
+                realm.delete(realm.objects(DiaryData.self).filter("uid == %@ AND date == %@", uid, date))
+                
+                let diary = DiaryData()
+                diary.uid = uid
+                diary.date = date
+                diary.weather = weather
+                diary.content = content
+                diary.mood = mood
+                diary.savedAt = Date()
+                realm.add(diary)
+            }
+        } catch {
+#if DEBUG
+            print("일기 단말 저장 실패 date = \(date), error = \(error)")
+#endif
+        }
+    }
+    
+    /// 회원 초기화 때 이 단말에 남은 일기를 모두 지웁니다.
+    func deleteLocalDiaries(uid: String) {
+        let realm = RealmManager.shared.realm
+        do {
+            try realm.write {
+                realm.delete(realm.objects(DiaryData.self).filter("uid == %@", uid))
+            }
+        } catch {
+#if DEBUG
+            print("일기 단말 삭제 실패: \(error)")
+#endif
+        }
     }
     
     /// 학생의 최근 기분 (최신순). 부모 메인 화면용이며 일기 내용은 포함되지 않습니다.
