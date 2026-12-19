@@ -16,6 +16,7 @@ class DiaryData: Object {
     @Persisted dynamic var content: String = ""             // 일기 본문
     @Persisted dynamic var mood: String = ""                // happy / excited / calm / soso / sad / angry / worried / tired
     @Persisted dynamic var savedAt: Date = Date()           // 단말에 저장한 시각
+    @Persisted dynamic var summary: String = ""             // 일기 본문을 요청
     
     // SchoolInfoData 와 같은 방식: Swift 쪽 init 이 있어야 @Persisted 기본값이 초기화됩니다.
     init() {}
